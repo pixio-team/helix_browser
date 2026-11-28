@@ -12,6 +12,9 @@ import androidx.preference.PreferenceManager
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.materialswitch.MaterialSwitch
 import com.helix.browser.R
+import com.helix.browser.adblock.AdBlocker
+import com.helix.browser.billing.BillingManager
+import com.helix.browser.security.AppLock
 import com.helix.browser.engine.PrivacyManager
 import com.helix.browser.utils.Prefs
 
@@ -69,10 +72,38 @@ class SettingsActivity : BaseActivity() {
         bindSwitch(R.id.switchAntiFingerprinting, "anti_fingerprinting", false)
         // Block popups
         bindSwitch(R.id.switchBlockPopups, "block_popups", true)
+        setupAppLockSwitch()
         // Restore tabs
         bindSwitch(R.id.switchRestoreTabs, "restore_tabs", true)
         // Suspend inactive tabs
         bindSwitch(R.id.switchSuspendTabs, "suspend_inactive_tabs", false)
+    }
+
+    // App lock is a Helix Plus feature and needs a device screen lock.
+    private fun setupAppLockSwitch() {
+        val switch = findViewById<MaterialSwitch>(R.id.switchAppLock)
+        switch.isChecked = AppLock.isEnabled(this)
+        switch.setOnCheckedChangeListener { _, isChecked ->
+            when {
+                !isChecked -> AppLock.setEnabled(this, false)
+                !BillingManager.getInstance(this).isPremium.value -> {
+                    switch.isChecked = false
+                    startActivity(Intent(this, PremiumActivity::class.java))
+                }
+                !AppLock.canAuthenticate(this) -> {
+                    switch.isChecked = false
+                    Toast.makeText(this, R.string.app_lock_needs_screen_lock, Toast.LENGTH_LONG).show()
+                }
+                else -> AppLock.setEnabled(this, true)
+            }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // Returning from the paywall or the filter lists screen.
+        updateDynamicLabels()
+        findViewById<MaterialSwitch>(R.id.switchAppLock).isChecked = AppLock.isEnabled(this)
     }
 
     private fun bindSwitch(viewId: Int, prefKey: String, defaultValue: Boolean): MaterialSwitch {
@@ -98,6 +129,16 @@ class SettingsActivity : BaseActivity() {
         // Language
         findViewById<android.view.View>(R.id.settLanguage).setOnClickListener {
             languageLauncher.launch(Intent(this, LanguageActivity::class.java))
+        }
+
+        // Helix Plus
+        findViewById<android.view.View>(R.id.settPlus).setOnClickListener {
+            startActivity(Intent(this, PremiumActivity::class.java))
+        }
+
+        // Filter lists
+        findViewById<android.view.View>(R.id.settFilterLists).setOnClickListener {
+            startActivity(Intent(this, FilterListsActivity::class.java))
         }
 
         // Site permissions
@@ -161,8 +202,17 @@ class SettingsActivity : BaseActivity() {
         findViewById<TextView>(R.id.tvLanguage).text = getLanguageName(langCode)
 
         // Trackers blocked
-        val count = PrivacyManager.getTrackersBlockedCount(this)
-        findViewById<TextView>(R.id.tvTrackersBlocked).text = getString(R.string.trackers_blocked_summary_format, count)
+        findViewById<TextView>(R.id.tvTrackersBlocked).text = getString(
+            R.string.adblock_stats_format,
+            PrivacyManager.getAdsBlockedCount(this),
+            PrivacyManager.getTrackersBlockedCount(this)
+        )
+
+        findViewById<TextView>(R.id.tvFilterLists).text = getString(R.string.filter_list_rules, AdBlocker.ruleCount)
+        findViewById<TextView>(R.id.tvPlusStatus).setText(
+            if (BillingManager.getInstance(this).isPremium.value) R.string.plus_status_active
+            else R.string.plus_status_inactive
+        )
     }
 
     private fun showSearchEngineDialog() {

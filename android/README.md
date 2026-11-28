@@ -1,6 +1,9 @@
 # Helix Browser — Android
 
-WebView-based Android browser. Min SDK 24 (Android 7), target SDK 35 (Android 15).
+WebView-based Android browser with built-in ad and tracker blocking.
+Min SDK 24 (Android 7), target SDK 36 (Android 16).
+
+Product scope and the reasoning behind it: [docs/PRODUCT_DECISIONS.md](docs/PRODUCT_DECISIONS.md).
 
 ## Build
 
@@ -16,8 +19,8 @@ WebView-based Android browser. Min SDK 24 (Android 7), target SDK 35 (Android 15
 ## Tests & lint
 
 ```sh
-./gradlew testDebugUnitTest      # 29 JVM unit tests via Robolectric
-./gradlew lintDebug              # 0 errors, ~240 cosmetic warnings
+./gradlew testDebugUnitTest      # 46 JVM unit tests (filter engine, billing, URL handling)
+./gradlew lintDebug              # 0 errors, ~300 cosmetic warnings
 ```
 
 ## Release signing
@@ -52,10 +55,37 @@ keytool -genkey -v -keystore helix-release.jks \
 | Web engine   | `engine/` HelixWebView / HelixWebViewClient / Privacy|
 | Data         | `data/` Room (bookmarks, history) + repositories     |
 | Tabs         | `tabs/` TabManager (in-memory) + persistence         |
-| Billing      | `billing/` Google Play subscription                  |
+| Ad blocking  | `adblock/` filter engine, list download + compile    |
+| Billing      | `billing/` Helix Plus: yearly subscription + lifetime|
+| App lock     | `security/` biometric / screen-lock gate (Helix Plus)|
 | Crash log    | `HelixCrashHandler` → `filesDir/crashlogs/`          |
 
 State management is LiveData; coroutines for all DB I/O.
+
+## Ad blocking
+
+`adblock/FilterParser` reads the host-anchored subset of Adblock Plus / hosts
+syntax (`||host^`, `$third-party`, `$popup`, literal path prefixes, `@@`
+exceptions). `FilterSet` stores hosts as sorted 64-bit hashes, so matching a
+request is a few binary searches with no allocation. `FilterRepository`
+compiles the bundled seed lists (`assets/adblock/`) plus the community lists
+it downloads at runtime (EasyList, EasyPrivacy, ABPVN, Peter Lowe) into a
+binary cache; `FilterUpdateWorker` refreshes them every three days.
+
+The community lists are never shipped inside the APK. Their credits are shown
+under Settings > Filter lists.
+
+## Helix Plus (Play Console setup)
+
+The app expects these products; prices are read from Play and never hard-coded:
+
+| Product id            | Type         | Notes                                             |
+|-----------------------|--------------|---------------------------------------------------|
+| `helix_plus`          | Subscription | Base plan id `yearly`; optional free-trial offer  |
+| `helix_plus_lifetime` | One-time     | Non-consumable                                    |
+
+Also set `privacy_policy_url` in `res/values/strings_plus.xml` before release;
+while it is empty the paywall hides the privacy-policy link.
 
 ## Production-readiness checklist
 
@@ -67,7 +97,7 @@ State management is LiveData; coroutines for all DB I/O.
 - [x] Edge-to-edge + safe-area insets
 - [x] ProGuard/R8 verified — release build succeeds with shrinking
 - [x] Lint clean (no errors)
-- [x] 29 unit tests passing
+- [x] 46 unit tests passing
 - [x] CI workflow (.github/workflows/android.yml)
 - [ ] Crashlytics / Sentry remote reporting — deferred
 - [ ] Hilt DI migration — deferred

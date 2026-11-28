@@ -221,7 +221,7 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="@string/premium_banner_title"
+                        android:text="@string/plus_title"
                         android:textColor="#FFFFFF"
                         android:textSize="14sp"
                         android:textStyle="bold"
@@ -231,7 +231,7 @@
                         android:id="@+id/adSubtitle"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="@string/premium_banner_subtitle"
+                        android:text="@string/plus_banner_subtitle"
                         android:textColor="@color/text_secondary"
                         android:textSize="11sp"
                         android:layout_marginTop="2dp" />
@@ -243,7 +243,7 @@
                     android:layout_height="34dp"
                     android:gravity="center"
                     android:paddingHorizontal="16dp"
-                    android:text="$2.99/mo"
+                    android:text="@string/plus_banner_cta"
                     android:textColor="#FFFFFF"
                     android:textSize="12sp"
                     android:textStyle="bold"

@@ -7,7 +7,6 @@ import android.view.MotionEvent
 import android.view.View
 import android.webkit.CookieManager
 import android.webkit.WebSettings
-import android.webkit.WebStorage
 import android.webkit.WebView
 import android.webkit.WebViewDatabase
 import androidx.core.view.NestedScrollingChild2
@@ -18,7 +17,8 @@ import androidx.core.view.ViewCompat
 class HelixWebView @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null,
-    defStyleAttr: Int = 0
+    defStyleAttr: Int = 0,
+    startIncognito: Boolean = false
 ) : WebView(context, attrs, defStyleAttr), NestedScrollingChild2 {
 
     private val childHelper: NestedScrollingChildHelper = NestedScrollingChildHelper(this)
@@ -29,14 +29,71 @@ class HelixWebView @JvmOverloads constructor(
 
     private var incognito: Boolean = false
 
+    /**
+     * True when this view runs in the separate incognito WebView profile, so
+     * its cookies, storage and cache are invisible to normal tabs (and the
+     * other way round) and can be deleted as a unit.
+     */
+    var isIsolatedIncognito: Boolean = false
+        private set
+
+    /** Cookie jar this view actually uses (the profile's own when isolated). */
+    val cookieManager: CookieManager
+        get() = if (isIsolatedIncognito) {
+            androidx.webkit.WebViewCompat.getProfile(this).cookieManager
+        } else {
+            CookieManager.getInstance()
+        }
+
+    /** The client installed by the host, kept typed so the UI can read per-page stats. */
+    var helixClient: HelixWebViewClient? = null
+        set(value) {
+            field = value
+            if (value != null) webViewClient = value
+        }
+
+    private var documentStartScript: String = ""
+    private var documentStartHandler: androidx.webkit.ScriptHandler? = null
+
+    /**
+     * Registers [script] to run before any page script in every frame.
+     * Returns false on WebView versions without the feature; the caller's
+     * onPageStarted injection is then the only path.
+     */
+    fun setDocumentStartScript(script: String): Boolean {
+        if (!androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.DOCUMENT_START_SCRIPT)) {
+            return false
+        }
+        if (script == documentStartScript) return true
+        documentStartHandler?.remove()
+        documentStartHandler = null
+        documentStartScript = script
+        if (script.isNotEmpty()) {
+            documentStartHandler = androidx.webkit.WebViewCompat.addDocumentStartJavaScript(this, script, setOf("*"))
+        }
+        return true
+    }
+
     init {
+        // The profile must be chosen before anything else touches this view.
+        if (startIncognito &&
+            androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.MULTI_PROFILE)) {
+            try {
+                androidx.webkit.ProfileStore.getInstance().getOrCreateProfile(INCOGNITO_PROFILE)
+                androidx.webkit.WebViewCompat.setProfile(this, INCOGNITO_PROFILE)
+                isIsolatedIncognito = true
+            } catch (e: Exception) {
+                android.util.Log.w("HelixWebView", "Incognito profile unavailable", e)
+            }
+        }
+
         isFocusable = true
         isFocusableInTouchMode = true
 
         setupSettings()
         // Default: accept third-party cookies on non-incognito tabs only.
         // Incognito state is applied later via setIncognitoMode().
-        CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+        cookieManager.setAcceptThirdPartyCookies(this, true)
 
         isNestedScrollingEnabled = true
     }
@@ -71,7 +128,7 @@ class HelixWebView @JvmOverloads constructor(
             defaultTextEncodingName = "UTF-8"
             
             val isTablet = context.resources.getBoolean(com.helix.browser.R.bool.is_tablet)
-            userAgentString = if (isTablet) DESKTOP_USER_AGENT else getDefaultUserAgent()
+            userAgentString = if (isTablet) getDesktopUserAgent() else getDefaultUserAgent()
             if (isTablet) {
                 useWideViewPort = true
                 loadWithOverviewMode = true
@@ -94,7 +151,7 @@ class HelixWebView @JvmOverloads constructor(
     }
 
     fun setDesktopMode(enabled: Boolean) {
-        settings.userAgentString = if (enabled) DESKTOP_USER_AGENT else getDefaultUserAgent()
+        settings.userAgentString = if (enabled) getDesktopUserAgent() else getDefaultUserAgent()
         settings.useWideViewPort = true
         settings.loadWithOverviewMode = true
         reload()
@@ -111,16 +168,20 @@ class HelixWebView @JvmOverloads constructor(
 
     fun setIncognitoMode(enabled: Boolean) {
         incognito = enabled
-        val cm = CookieManager.getInstance()
+        val cm = cookieManager
         if (enabled) {
-            settings.cacheMode = WebSettings.LOAD_NO_CACHE
-            settings.databaseEnabled = false
-            settings.domStorageEnabled = false
             settings.savePassword = false
             settings.saveFormData = false
             // Block third-party cookies on this WebView only; do not flip the
             // global accept flag (that would affect all tabs).
             cm.setAcceptThirdPartyCookies(this, false)
+            if (!isIsolatedIncognito) {
+                // No separate profile on this WebView version: the best we
+                // can do is keep the tab from writing to shared storage.
+                settings.cacheMode = WebSettings.LOAD_NO_CACHE
+                settings.databaseEnabled = false
+                settings.domStorageEnabled = false
+            }
         } else {
             settings.cacheMode = WebSettings.LOAD_DEFAULT
             settings.databaseEnabled = true
@@ -128,18 +189,6 @@ class HelixWebView @JvmOverloads constructor(
             cm.setAcceptThirdPartyCookies(this, true)
         }
         clearHistory()
-    }
-
-    fun clearIncognitoData() {
-        if (!incognito) return
-        clearCache(true)
-        clearHistory()
-        clearFormData()
-        clearSslPreferences()
-        WebStorage.getInstance().deleteAllData()
-        // Remove cookies set during this incognito session.
-        CookieManager.getInstance().removeAllCookies(null)
-        CookieManager.getInstance().flush()
     }
 
     fun clearAllData(context: Context) {
@@ -221,11 +270,43 @@ class HelixWebView @JvmOverloads constructor(
         return returnValue
     }
 
+    // Built from the installed WebView's own UA so the Chrome version is
+    // always current; a frozen version gets browsers flagged as outdated.
+    // A getter, not a stored property: setupSettings() runs from the init
+    // block, before properties declared below it are initialised.
+    private val systemUserAgent: String
+        get() = try { WebSettings.getDefaultUserAgent(context) } catch (e: Exception) { FALLBACK_USER_AGENT }
+
+    private val chromeVersion: String
+        get() = Regex("Chrome/([0-9.]+)").find(systemUserAgent)?.groupValues?.get(1) ?: "124.0.0.0"
+
     private fun getDefaultUserAgent(): String {
-        return "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36 HelixBrowser/1.0"
+        // Drop the WebView markers ("; wv", "Version/4.0") that make sites
+        // serve a reduced in-app page.
+        return systemUserAgent.replace("; wv", "").replace("Version/4.0 ", "") + " HelixBrowser/1.0"
     }
 
+    private fun getDesktopUserAgent(): String =
+        "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/$chromeVersion Safari/537.36 HelixBrowser/1.0"
+
     companion object {
-        private const val DESKTOP_USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36 HelixBrowser/1.0"
+        private const val INCOGNITO_PROFILE = "helix-incognito"
+
+        /**
+         * Deletes everything incognito tabs stored. Only succeeds once no
+         * WebView uses the profile, so call it after the last one is destroyed
+         * (and at startup, to clean up after a crash).
+         */
+        fun deleteIncognitoProfile() {
+            try {
+                if (androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.MULTI_PROFILE)) {
+                    androidx.webkit.ProfileStore.getInstance().deleteProfile(INCOGNITO_PROFILE)
+                }
+            } catch (e: Exception) {
+                // Still in use by a live incognito tab, or WebView unavailable.
+            }
+        }
+
+        private const val FALLBACK_USER_AGENT = "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
     }
 }

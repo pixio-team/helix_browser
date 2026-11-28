@@ -32,12 +32,14 @@ import androidx.core.view.isVisible
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.helix.browser.HelixApp
 import com.helix.browser.R
+import com.helix.browser.adblock.AdBlocker
 import com.helix.browser.databinding.ActivityMainBinding
 import com.helix.browser.engine.HelixWebChromeClient
 import com.helix.browser.engine.HelixWebView
 import com.helix.browser.engine.HelixWebViewClient
 import com.helix.browser.engine.PrivacyManager
 import com.helix.browser.tabs.BrowserTab
+import com.helix.browser.utils.Downloads
 import com.helix.browser.utils.Prefs
 import com.helix.browser.utils.UrlUtils
 import com.helix.browser.viewmodel.BrowserViewModel
@@ -54,6 +56,10 @@ import android.text.TextWatcher
 import android.webkit.WebView.HitTestResult
 import com.helix.browser.ui.adapter.SuggestionsAdapter
 import java.io.File
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class MainActivity : BaseActivity() {
 
@@ -93,9 +99,16 @@ class MainActivity : BaseActivity() {
         }
     }
 
+    // Download waiting for the legacy storage permission (API < 29 only).
+    private var pendingDownload: (() -> Unit)? = null
+
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
-    ) { /* handle */ }
+    ) { grants ->
+        val download = pendingDownload
+        pendingDownload = null
+        if (grants[Manifest.permission.WRITE_EXTERNAL_STORAGE] == true) download?.invoke()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -485,14 +498,14 @@ class MainActivity : BaseActivity() {
     }
 
     private fun createWebViewForTab(tab: BrowserTab): HelixWebView {
-        val webView = HelixWebView(this)
+        val webView = HelixWebView(this, startIncognito = tab.isIncognito)
         // Capture only the tab id, never the BrowserTab reference. The tab
         // may be removed from TabManager mid-load; we re-resolve via id and
         // bail if it is gone, so callbacks cannot mutate a closed tab.
         val tabId = tab.id
         fun resolveTab(): BrowserTab? = tabManager.findTab(tabId)
         fun isCurrent(): Boolean = tabManager.currentTab?.id == tabId
-        webView.webViewClient = HelixWebViewClient(
+        webView.helixClient = HelixWebViewClient(
             onPageStarted = { url, _ ->
                 if (isCurrent()) runOnUiThread {
                     if (isFinishing || isDestroyed) return@runOnUiThread
@@ -528,8 +541,9 @@ class MainActivity : BaseActivity() {
             isHttpsUpgradeEnabled = { PrivacyManager.isHttpsUpgradeEnabled(this) },
             isHttpsOnlyModeEnabled = { PrivacyManager.isHttpsOnlyModeEnabled(this) },
             getPrivacyScripts = { PrivacyManager.getPrivacyScripts(this) },
-            onTrackerBlocked = { PrivacyManager.incrementTrackersBlocked(this) }
+            onExternalUrl = { url, hasGesture -> runOnUiThread { openExternalUrl(url, hasGesture) } }
         )
+        webView.setDocumentStartScript(PrivacyManager.getPrivacyScripts(this))
         // Apply third-party cookie policy
         PrivacyManager.applyThirdPartyCookiePolicy(this, webView)
         webView.webChromeClient = HelixWebChromeClient(
@@ -579,10 +593,9 @@ class MainActivity : BaseActivity() {
             },
             onGeolocationPermission = { origin, callback -> requestGeolocationPermission(origin, callback) },
             onWebPermissionRequest = { request -> handleWebPermissionRequest(request) },
-            isAdBlockEnabled = { Prefs.isAdBlockEnabled(this) },
             isBlockPopupsEnabled = { PrivacyManager.isBlockPopupsEnabled(this) }
         )
-        webView.setDownloadListener { url, userAgent, contentDisposition, mimeType, _ -> downloadFile(url, userAgent, contentDisposition, mimeType) }
+        webView.setDownloadListener { url, userAgent, contentDisposition, mimeType, contentLength -> downloadFile(url, userAgent, contentDisposition, mimeType, contentLength) }
         webView.setFindListener { active, total, doneCounting ->
             // FindListener fires off the UI thread; only update if this WebView
             // is the visible one (otherwise we'd overwrite the count for the
@@ -1121,7 +1134,7 @@ body{font-family:'Inter',-apple-system,BlinkMacSystemFont,sans-serif;background:
                 getString(R.string.share_link)
             )) { _, which ->
                 when (which) {
-                    0 -> downloadFile(imageUrl, "", "", "image/*")
+                    0 -> downloadFile(imageUrl, "", "", "")
                     1 -> createNewTab(imageUrl)
                     2 -> {
                         val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
@@ -1198,6 +1211,25 @@ body{font-family:'Inter',-apple-system,BlinkMacSystemFont,sans-serif;background:
         } catch (_: Exception) { 0 }
         pageInfoCookiesDetail.text = if (cookieCount > 0) "$cookieCount cookies in use" else "No cookies"
 
+        val adBlockRow = view.findViewById<View>(R.id.pageInfoAdBlockRow)
+        val siteHost = if (isInternal) null else Uri.parse(url).host?.lowercase()
+        adBlockRow.isVisible = siteHost != null && Prefs.isAdBlockEnabled(this)
+        if (siteHost != null) {
+            val blocked = currentWebView?.helixClient?.blockedOnPageCount ?: 0
+            val detail = view.findViewById<android.widget.TextView>(R.id.pageInfoAdBlockDetail)
+            val switch = view.findViewById<com.google.android.material.materialswitch.MaterialSwitch>(R.id.pageInfoAdBlockSwitch)
+            val allowlisted = AdBlocker.isAllowlisted(siteHost)
+            switch.isChecked = !allowlisted
+            detail.text = if (allowlisted) getString(R.string.adblock_site_off)
+                else resources.getQuantityString(R.plurals.adblock_blocked_on_page, blocked, blocked)
+            switch.setOnCheckedChangeListener { _, isChecked ->
+                AdBlocker.setAllowlisted(this, siteHost, !isChecked)
+                refreshDocumentStartScripts()
+                currentWebView?.reload()
+                dialog.dismiss()
+            }
+        }
+
         view.findViewById<View>(R.id.pageInfoConnectionRow).setOnClickListener {
             // Connection details — show toast for now or dedicated screen
             Toast.makeText(this, pageInfoConnectionDetail.text, Toast.LENGTH_SHORT).show()
@@ -1248,22 +1280,98 @@ body{font-family:'Inter',-apple-system,BlinkMacSystemFont,sans-serif;background:
         startActivity(Intent.createChooser(intent, getString(R.string.share_via)))
     }
 
-    private fun downloadFile(url: String, userAgent: String, contentDisposition: String, mimeType: String) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q && ContextCompat.checkSelfPermission(this, Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
+    private fun downloadFile(
+        url: String,
+        userAgent: String,
+        contentDisposition: String,
+        mimeType: String,
+        contentLength: Long = -1
+    ) {
+        if (isFinishing || isDestroyed) return
+        val scheme = Uri.parse(url).scheme?.lowercase()
+        if (scheme == "blob") {
+            // blob: URLs only exist inside the page; DownloadManager cannot fetch them.
+            Toast.makeText(this, R.string.download_unsupported, Toast.LENGTH_LONG).show()
+            return
+        }
+        if (scheme != "http" && scheme != "https" && scheme != "data") return
+
+        val fileName = Downloads.fileName(url, contentDisposition, mimeType)
+        val source = if (scheme == "data") getString(R.string.download_source_page)
+            else Uri.parse(url).host.orEmpty()
+        val size = if (contentLength > 0) android.text.format.Formatter.formatShortFileSize(this, contentLength)
+            else getString(R.string.download_size_unknown)
+        val referer = viewModel.currentUrl.value?.takeIf { it.startsWith("http") }
+
+        // Always ask first: a page can start a download without any tap.
+        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.download_confirm_title)
+            .setMessage(getString(R.string.download_confirm_message, fileName, size, source))
+            .setPositiveButton(R.string.download_action) { _, _ ->
+                startDownload(url, userAgent, mimeType, fileName, referer)
+            }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
+    }
+
+    private fun startDownload(url: String, userAgent: String, mimeType: String, fileName: String, referer: String?) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
+            pendingDownload = { startDownload(url, userAgent, mimeType, fileName, referer) }
             permissionLauncher.launch(arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE))
             return
         }
-        val fileName = URLUtil.guessFileName(url, contentDisposition, mimeType)
-        val request = DownloadManager.Request(Uri.parse(url)).apply {
-            setTitle(fileName)
-            setDescription(getString(R.string.downloading_via_helix))
-            setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-            setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, fileName)
-            addRequestHeader("User-Agent", userAgent)
-            allowScanningByMediaScanner()
+        if (url.startsWith("data:", ignoreCase = true)) {
+            lifecycleScope.launch {
+                val saved = withContext(Dispatchers.IO) { Downloads.saveDataUrl(this@MainActivity, url, fileName) }
+                val message = if (saved) getString(R.string.download_saved, fileName) else getString(R.string.download_could_not_start)
+                Toast.makeText(this@MainActivity, message, Toast.LENGTH_SHORT).show()
+            }
+            return
         }
-        (getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager).enqueue(request)
-        Toast.makeText(this, getString(R.string.download_started, fileName), Toast.LENGTH_SHORT).show()
+        try {
+            Downloads.enqueue(this, url, userAgent.ifEmpty { currentWebView?.settings?.userAgentString.orEmpty() },
+                mimeType, fileName, referer, currentWebView?.cookieManager?.getCookie(url))
+            Toast.makeText(this, getString(R.string.download_started, fileName), Toast.LENGTH_SHORT).show()
+        } catch (e: Exception) {
+            android.util.Log.w("MainActivity", "Download could not be started", e)
+            Toast.makeText(this, R.string.download_could_not_start, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    /**
+     * A page asked to leave the browser (intent:, market:, tel:, mailto:…).
+     * Only honoured after a tap, and only with the user's confirmation.
+     */
+    private fun openExternalUrl(url: String, hasGesture: Boolean) {
+        if (!hasGesture || isFinishing || isDestroyed) return
+        val intent = try {
+            if (url.startsWith("intent:", ignoreCase = true)) Intent.parseUri(url, Intent.URI_INTENT_SCHEME)
+            else Intent(Intent.ACTION_VIEW, Uri.parse(url))
+        } catch (e: Exception) {
+            return
+        }
+        // Web content must only reach activities that opted in to being
+        // opened from a browser, never an explicit or internal component.
+        intent.addCategory(Intent.CATEGORY_BROWSABLE)
+        intent.component = null
+        intent.selector = null
+        val fallback = intent.getStringExtra("browser_fallback_url")
+            ?.takeIf { it.startsWith("https://") || it.startsWith("http://") }
+
+        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.open_external_title)
+            .setMessage(R.string.open_external_message)
+            .setPositiveButton(R.string.open_external_open) { _, _ ->
+                try {
+                    startActivity(intent)
+                } catch (e: Exception) {
+                    if (fallback != null) loadUrl(fallback)
+                    else Toast.makeText(this, R.string.open_external_no_app, Toast.LENGTH_SHORT).show()
+                }
+            }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
     }
 
     private fun updateAddressBarDisplay() {
@@ -1396,10 +1504,22 @@ body{font-family:'Inter',-apple-system,BlinkMacSystemFont,sans-serif;background:
         }
     }
 
-    override fun onResume() { super.onResume() ; currentWebView?.onResume() }
+    override fun onResume() {
+        super.onResume()
+        currentWebView?.onResume()
+        // Settings may have changed while we were in the background.
+        refreshDocumentStartScripts()
+    }
+
+    private fun refreshDocumentStartScripts() {
+        val script = PrivacyManager.getPrivacyScripts(this)
+        webViewPool.values.forEach { it.setDocumentStartScript(script) }
+    }
+
     override fun onPause() {
         super.onPause()
         webViewPool.values.forEach { it.onPause() }
+        AdBlocker.flushCounters(this)
         // Save tabs if restore is enabled
         if (PrivacyManager.isRestoreTabsEnabled(this)) {
             tabManager.saveTabs(this)
@@ -1478,19 +1598,24 @@ body{font-family:'Inter',-apple-system,BlinkMacSystemFont,sans-serif;background:
             webView.stopLoading()
             webView.loadUrl("about:blank")
             webView.onPause()
-            webView.pauseTimers()
             webView.clearHistory()
             webView.removeAllViews()
             // Detach from any parent so destroy() is legal.
             (webView.parent as? android.view.ViewGroup)?.removeView(webView)
             // Null out delegates so any in-flight callback no longer reaches us.
+            webView.helixClient = null
             webView.webViewClient = WebViewClient()
             webView.webChromeClient = null
             webView.setDownloadListener(null)
             webView.setFindListener(null)
             webView.setOnLongClickListener(null)
             webView.setOnTouchListener(null)
+            val wasIncognito = webView.isIsolatedIncognito
             webView.destroy()
+            // Last incognito tab gone: wipe the incognito profile's data.
+            if (wasIncognito && webViewPool.values.none { it !== webView && it.isIsolatedIncognito }) {
+                HelixWebView.deleteIncognitoProfile()
+            }
         } catch (t: Throwable) {
             android.util.Log.w("MainActivity", "safelyDestroyWebView failed", t)
         }

@@ -119,6 +119,23 @@
                 style="@style/SettingsSectionHeader"
                 android:text="General" />
 
+            <!-- Helix Plus -->
+            <LinearLayout
+                android:id="@+id/settPlus"
+                style="@style/SettingsItemStyle">
+                <ImageView style="@style/SettingsIconStyle"
+                    android:src="@drawable/ic_security"
+                    app:tint="@color/premium_gold" />
+                <LinearLayout style="@style/SettingsTextContainer">
+                    <TextView style="@style/SettingsTitleStyle"
+                        android:text="@string/plus_title" />
+                    <TextView
+                        android:id="@+id/tvPlusStatus"
+                        style="@style/SettingsSubtitleStyle" />
+                </LinearLayout>
+                <ImageView style="@style/SettingsChevron" />
+            </LinearLayout>
+
             <!-- Search Engine -->
             <LinearLayout
                 android:id="@+id/settSearchEngine"
@@ -331,6 +348,42 @@
                 </LinearLayout>
                 <com.google.android.material.materialswitch.MaterialSwitch
                     android:id="@+id/switchHttpsOnly"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content" />
+            </LinearLayout>
+
+            <!-- Filter lists -->
+            <LinearLayout
+                android:id="@+id/settFilterLists"
+                style="@style/SettingsItemStyle">
+                <ImageView style="@style/SettingsIconStyle"
+                    android:src="@drawable/ic_security"
+                    app:tint="@color/accent_purple" />
+                <LinearLayout style="@style/SettingsTextContainer">
+                    <TextView style="@style/SettingsTitleStyle"
+                        android:text="@string/filter_lists_title" />
+                    <TextView
+                        android:id="@+id/tvFilterLists"
+                        style="@style/SettingsSubtitleStyle" />
+                </LinearLayout>
+                <ImageView style="@style/SettingsChevron" />
+            </LinearLayout>
+
+            <!-- App lock (Helix Plus) -->
+            <LinearLayout style="@style/SettingsItemStyle"
+                android:clickable="false"
+                android:focusable="false">
+                <ImageView style="@style/SettingsIconStyle"
+                    android:src="@drawable/ic_lock"
+                    app:tint="@color/premium_gold" />
+                <LinearLayout style="@style/SettingsTextContainer">
+                    <TextView style="@style/SettingsTitleStyle"
+                        android:text="@string/app_lock_title" />
+                    <TextView style="@style/SettingsSubtitleStyle"
+                        android:text="@string/app_lock_summary" />
+                </LinearLayout>
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/switchAppLock"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content" />
             </LinearLayout>

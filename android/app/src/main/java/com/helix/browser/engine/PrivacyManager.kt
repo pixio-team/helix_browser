@@ -5,6 +5,7 @@ import android.webkit.CookieManager
 import android.webkit.WebStorage
 import android.webkit.WebView
 import androidx.preference.PreferenceManager
+import com.helix.browser.adblock.AdBlocker
 
 object PrivacyManager {
 
@@ -17,28 +18,6 @@ object PrivacyManager {
     private const val KEY_BLOCK_POPUPS = "block_popups"
     private const val KEY_RESTORE_TABS = "restore_tabs"
     private const val KEY_SUSPEND_INACTIVE_TABS = "suspend_inactive_tabs"
-    private const val KEY_TRACKERS_BLOCKED_COUNT = "trackers_blocked_count"
-
-    private val trackerDomains = setOf(
-        "google-analytics.com",
-        "googletagmanager.com",
-        "facebook.net",
-        "hotjar.com",
-        "mixpanel.com",
-        "segment.io",
-        "optimizely.com",
-        "scorecardresearch.com",
-        "quantserve.com",
-        "newrelic.com",
-        "nr-data.net",
-        "fullstory.com",
-        "mouseflow.com",
-        "crazyegg.com",
-        "luckyorange.com",
-        "heapanalytics.com",
-        "amplitude.com",
-        "clarity.ms"
-    )
 
     private fun prefs(context: Context) = PreferenceManager.getDefaultSharedPreferences(context)
 
@@ -76,39 +55,9 @@ object PrivacyManager {
     fun isSuspendInactiveTabsEnabled(context: Context): Boolean =
         prefs(context).getBoolean(KEY_SUSPEND_INACTIVE_TABS, false)
 
-    fun getTrackersBlockedCount(context: Context): Int =
-        prefs(context).getInt(KEY_TRACKERS_BLOCKED_COUNT, 0)
+    fun getTrackersBlockedCount(context: Context): Int = AdBlocker.trackersBlocked(context)
 
-    // Serialize counter updates: SharedPreferences itself is thread-safe for
-    // individual put/get, but the read-modify-write here is not. Multiple
-    // WebView intercept threads can fire incrementTrackersBlocked
-    // concurrently and lose updates without this lock.
-    private val trackerCountLock = Any()
-
-    fun incrementTrackersBlocked(context: Context, count: Int = 1) {
-        synchronized(trackerCountLock) {
-            val p = prefs(context)
-            val current = p.getInt(KEY_TRACKERS_BLOCKED_COUNT, 0)
-            p.edit().putInt(KEY_TRACKERS_BLOCKED_COUNT, current + count).apply()
-        }
-    }
-
-    fun resetTrackersBlockedCount(context: Context) {
-        prefs(context).edit().putInt(KEY_TRACKERS_BLOCKED_COUNT, 0).apply()
-    }
-
-    // --- Tracker Detection ---
-
-    fun isTracker(url: String): Boolean {
-        return try {
-            val host = android.net.Uri.parse(url).host?.lowercase() ?: return false
-            trackerDomains.any { domain ->
-                host == domain || host.endsWith(".$domain")
-            }
-        } catch (e: Exception) {
-            false
-        }
-    }
+    fun getAdsBlockedCount(context: Context): Int = AdBlocker.adsBlocked(context)
 
     // --- HTTPS Upgrade ---
 
@@ -267,64 +216,6 @@ object PrivacyManager {
                 configurable: false,
                 enumerable: true
             });
-        })();
-        """.trimIndent()
-    }
-
-    // --- Tracker Blocking JavaScript ---
-
-    fun getTrackerBlockingScript(): String {
-        val domainsJs = trackerDomains.joinToString(",") { "\"$it\"" }
-        return """
-        (function() {
-            const trackerDomains = [$domainsJs];
-
-            function isTrackerUrl(url) {
-                try {
-                    const hostname = new URL(url).hostname.toLowerCase();
-                    return trackerDomains.some(function(domain) {
-                        return hostname === domain || hostname.endsWith('.' + domain);
-                    });
-                } catch(e) { return false; }
-            }
-
-            // Block fetch to tracker domains
-            const originalFetch = window.fetch;
-            window.fetch = function(input, init) {
-                const url = typeof input === 'string' ? input : (input && input.url ? input.url : '');
-                if (url && isTrackerUrl(url)) {
-                    return Promise.reject(new TypeError('Blocked by Helix Privacy'));
-                }
-                return originalFetch.apply(this, arguments);
-            };
-
-            // Block XMLHttpRequest to tracker domains
-            const originalXHROpen = XMLHttpRequest.prototype.open;
-            XMLHttpRequest.prototype.open = function(method, url) {
-                if (url && isTrackerUrl(url)) {
-                    this._helixBlocked = true;
-                }
-                return originalXHROpen.apply(this, arguments);
-            };
-            const originalXHRSend = XMLHttpRequest.prototype.send;
-            XMLHttpRequest.prototype.send = function() {
-                if (this._helixBlocked) {
-                    this.dispatchEvent(new Event('error'));
-                    return;
-                }
-                return originalXHRSend.apply(this, arguments);
-            };
-
-            // Block sendBeacon to tracker domains
-            const originalSendBeacon = navigator.sendBeacon;
-            if (originalSendBeacon) {
-                navigator.sendBeacon = function(url, data) {
-                    if (url && isTrackerUrl(url)) {
-                        return false;
-                    }
-                    return originalSendBeacon.apply(this, arguments);
-                };
-            }
         })();
         """.trimIndent()
     }
@@ -535,7 +426,7 @@ object PrivacyManager {
                 'googlesyndication.com','doubleclick.net','adnxs.com','taboola.com','outbrain.com'];
             function isAdUrl(url) {
                 if (!url) return false;
-                try { var u = new URL(url, location.href); return adDomains.some(function(d) { return u.hostname.includes(d); }); }
+                try { var u = new URL(url, location.href); return adDomains.some(function(d) { return u.hostname === d || u.hostname.endsWith('.' + d); }); }
                 catch(e) { return false; }
             }
             var origOpen = window.open;
@@ -556,36 +447,32 @@ object PrivacyManager {
 
     // --- Combined Privacy Injection Script ---
 
+    /**
+     * One script that is safe to inject more than once per document (at
+     * document start where supported, and again from onPageStarted /
+     * onPageFinished as a fallback): the guard makes later runs no-ops, so the
+     * API wrappers inside never stack on top of each other.
+     *
+     * Ad-related parts skip sites on the user's allowlist; the check runs in
+     * the page because a document-start script is registered once per WebView,
+     * not per navigation.
+     */
     fun getPrivacyScripts(context: Context): String {
-        val scripts = StringBuilder()
-        if (isAntiFingerPrintingEnabled(context)) {
-            scripts.append(getAntiFingerPrintingScript())
-            scripts.append("\n")
-        }
-        if (isDoNotTrackEnabled(context)) {
-            scripts.append(getDoNotTrackScript())
-            scripts.append("\n")
-        }
-        if (isBlockTrackersEnabled(context)) {
-            scripts.append(getTrackerBlockingScript())
-            scripts.append("\n")
-        }
-        // YouTube ad blocking + cosmetic filtering. Reads the same "block_ads"
-        // key the Settings switch writes (the prior "ad_block" key was a typo
-        // that silently disabled cosmetic filtering for everyone).
-        val adBlockEnabled = PreferenceManager.getDefaultSharedPreferences(context)
-            .getBoolean("block_ads", true)
+        val body = StringBuilder()
+        if (isAntiFingerPrintingEnabled(context)) body.append(getAntiFingerPrintingScript()).append("\n")
+        if (isDoNotTrackEnabled(context)) body.append(getDoNotTrackScript()).append("\n")
+        val adBlockEnabled = com.helix.browser.utils.Prefs.isAdBlockEnabled(context)
         if (adBlockEnabled) {
-            scripts.append(getYoutubeAdBlockScript())
-            scripts.append("\n")
-            scripts.append(getCosmeticAdBlockScript())
-            scripts.append("\n")
+            val allowlist = AdBlocker.allowlistedSites().joinToString(",") { "\"$it\"" }
+            body.append("var __helixAllow=[$allowlist];var __helixHost=location.hostname;\n")
+            body.append("if(!__helixAllow.some(function(d){return __helixHost===d||__helixHost.endsWith('.'+d);})){\n")
+            body.append(getYoutubeAdBlockScript()).append("\n")
+            body.append(getCosmeticAdBlockScript()).append("\n")
+            body.append("}\n")
         }
-        if (isBlockPopupsEnabled(context)) {
-            scripts.append(getPopupBlockerScript())
-            scripts.append("\n")
-        }
-        return scripts.toString()
+        if (isBlockPopupsEnabled(context)) body.append(getPopupBlockerScript()).append("\n")
+        if (body.isEmpty()) return ""
+        return "(function(){if(window.__helixInjected)return;window.__helixInjected=true;\n$body})();"
     }
 
     // --- Clear All Browsing Data ---
@@ -609,6 +496,6 @@ object PrivacyManager {
         webView.destroy()
 
         // Reset tracker count
-        resetTrackersBlockedCount(context)
+        AdBlocker.resetCounters(context)
     }
 }

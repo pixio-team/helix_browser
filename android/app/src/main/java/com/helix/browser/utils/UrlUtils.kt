@@ -94,7 +94,7 @@ object Prefs {
     fun isJavaScriptEnabled(context: Context) = prefs(context).getBoolean(KEY_JAVASCRIPT, true)
     fun isDarkMode(context: Context) = prefs(context).getBoolean(KEY_DARK_MODE, false)
     fun isDesktopMode(context: Context) = prefs(context).getBoolean(KEY_DESKTOP_MODE, false)
-    fun isAdBlockEnabled(context: Context) = prefs(context).getBoolean(KEY_BLOCK_ADS, false)
+    fun isAdBlockEnabled(context: Context) = prefs(context).getBoolean(KEY_BLOCK_ADS, true)
     fun isBlockPopupsEnabled(context: Context) = prefs(context).getBoolean(KEY_BLOCK_POPUPS, true)
 
     fun isSaveHistoryEnabled(context: Context) = prefs(context).getBoolean(KEY_SAVE_HISTORY, true)

@@ -367,10 +367,10 @@ class TabSwitcherActivity : BaseActivity() {
             }
         }
 
-        binding.btnSubscribe.text = billingManager.getFormattedPrice()
-
+        // The banner never quotes a price: prices come from Play and are
+        // shown, with the full terms, on the paywall itself.
         binding.btnSubscribe.setOnClickListener {
-            billingManager.launchSubscription(this)
+            startActivity(Intent(this, PremiumActivity::class.java))
         }
 
         binding.btnDismissAd.setOnClickListener {

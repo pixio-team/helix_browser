@@ -1,0 +1,96 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="adblock_site_title">Chặn quảng cáo trên trang này</string>
+    <string name="adblock_site_off">Đang tắt cho trang này</string>
+    <plurals name="adblock_blocked_on_page">
+        <item quantity="other">Đã chặn %d quảng cáo và trình theo dõi trên trang này</item>
+    </plurals>
+    <string name="adblock_stats_format">Đã chặn %1$d quảng cáo và %2$d trình theo dõi</string>
+
+    <string name="filter_lists_title">Danh sách lọc</string>
+    <string name="filter_lists_summary">%1$d quy tắc · cập nhật %2$s</string>
+    <string name="filter_lists_summary_seed">%1$d quy tắc có sẵn · chưa tải danh sách đầy đủ</string>
+    <string name="filter_lists_intro">Helix chặn quảng cáo và trình theo dõi bằng các danh sách lọc của cộng đồng. Danh sách được tải từ nơi duy trì chúng và tự động làm mới.</string>
+    <string name="filter_lists_update_now">Cập nhật ngay</string>
+    <string name="filter_lists_updating">Đang cập nhật danh sách lọc…</string>
+    <string name="filter_lists_update_done">Danh sách lọc đã là bản mới nhất</string>
+    <string name="filter_lists_update_partial">Không tải được %d danh sách</string>
+    <string name="filter_lists_update_failed">Không tải được danh sách lọc. Hãy kiểm tra kết nối.</string>
+    <string name="filter_list_rules">Đang dùng %d quy tắc</string>
+    <string name="filter_list_not_downloaded">Chưa tải về</string>
+    <string name="filter_lists_custom_header">Danh sách của bạn</string>
+    <string name="filter_lists_add_custom">Thêm danh sách lọc</string>
+    <string name="filter_lists_add_custom_plus">Thêm danh sách lọc · Helix Plus</string>
+    <string name="filter_lists_add_message">Nhập địa chỉ của một danh sách theo định dạng Adblock Plus hoặc hosts.</string>
+    <string name="filter_lists_add_invalid">Hãy nhập địa chỉ https:// chưa có trong danh sách của bạn</string>
+    <string name="filter_lists_remove">Xóa</string>
+    <string name="filter_lists_remove_message">Xóa danh sách lọc này?</string>
+    <string name="filter_lists_credits_header">Ghi công</string>
+    <string name="filter_lists_credits">EasyList và EasyPrivacy © các tác giả EasyList (easylist.to), GPLv3 / CC BY-SA 3.0. ABPVN © cộng đồng ABPVN (abpvn.com). Danh sách máy chủ quảng cáo và theo dõi của Peter Lowe © Peter Lowe (pgl.yoyo.org). Các danh sách được tải nguyên bản từ nơi duy trì chúng.</string>
+    <string name="filter_lists_allowlist_header">Trang đã tắt chặn quảng cáo</string>
+    <string name="filter_lists_allowlist_empty">Chưa có. Để tắt chặn quảng cáo cho một trang, chạm biểu tượng ổ khóa trên thanh địa chỉ.</string>
+    <string name="filter_lists_allowlist_remove">Bật lại chặn quảng cáo cho %s?</string>
+    <string name="filter_lists_turn_on">Bật</string>
+
+    <string name="download_confirm_title">Tải tệp này?</string>
+    <string name="download_confirm_message">%1$s\n%2$s · từ %3$s</string>
+    <string name="download_action">Tải xuống</string>
+    <string name="download_size_unknown">Không rõ dung lượng</string>
+    <string name="download_source_page">trang này</string>
+    <string name="download_unsupported">Tệp này được tạo ngay trong trang nên chưa thể tải xuống</string>
+    <string name="download_could_not_start">Không thể bắt đầu tải xuống</string>
+    <string name="download_saved">Đã lưu %s vào thư mục Tải xuống</string>
+    <string name="download_file_missing">Tệp không còn tồn tại</string>
+    <string name="download_no_app">Không có ứng dụng nào mở được tệp này</string>
+    <string name="download_remove">Xóa</string>
+    <string name="download_remove_message">Xóa mục tải xuống này cùng tệp của nó?</string>
+
+    <string name="open_external_title">Mở bằng ứng dụng khác?</string>
+    <string name="open_external_message">Trang này muốn rời Helix để mở một ứng dụng khác.</string>
+    <string name="open_external_open">Mở</string>
+    <string name="open_external_no_app">Không có ứng dụng nào mở được liên kết này</string>
+
+    <string name="plus_banner_subtitle">Danh sách lọc riêng và khóa ứng dụng</string>
+    <string name="plus_banner_cta">Xem các gói</string>
+    <string name="plus_status_active">Đang hoạt động. Cảm ơn bạn đã ủng hộ Helix.</string>
+    <string name="plus_status_inactive">Danh sách lọc riêng và khóa ứng dụng</string>
+    <string name="plus_headline">Dùng Helix trọn vẹn hơn</string>
+    <string name="plus_free_note">Chặn quảng cáo và trình theo dõi là miễn phí và sẽ luôn miễn phí, kèm tự động cập nhật danh sách. Helix Plus thêm các tiện ích bên dưới và giúp duy trì việc phát triển.</string>
+    <string name="plus_feature_lists_title">Danh sách lọc riêng</string>
+    <string name="plus_feature_lists_summary">Thêm bất kỳ danh sách nào theo định dạng Adblock Plus hoặc hosts bằng địa chỉ của nó.</string>
+    <string name="plus_feature_lock_title">Khóa ứng dụng</string>
+    <string name="plus_feature_lock_summary">Mở Helix bằng vân tay, khuôn mặt hoặc khóa màn hình.</string>
+    <string name="plus_plan_yearly">Theo năm</string>
+    <string name="plus_plan_lifetime">Trọn đời</string>
+    <string name="plus_plan_lifetime_note">Trả một lần, dùng mãi mãi</string>
+    <string name="plus_price_per_year">%s / năm</string>
+    <plurals name="plus_trial_badge">
+        <item quantity="other">Miễn phí %d ngày</item>
+    </plurals>
+    <string name="plus_cta_trial">Bắt đầu dùng thử miễn phí</string>
+    <string name="plus_cta_yearly">Đăng ký %s / năm</string>
+    <string name="plus_cta_lifetime">Mua với giá %s</string>
+    <plurals name="plus_disclosure_trial">
+        <item quantity="other">Miễn phí %1$d ngày, sau đó %2$s mỗi năm. Gói tự động gia hạn hằng năm cho đến khi bạn hủy. Bạn có thể hủy bất cứ lúc nào trong Google Play &gt; Thanh toán và gói thuê bao; hủy trước khi hết dùng thử thì không bị tính phí.</item>
+    </plurals>
+    <string name="plus_disclosure_yearly">%s mỗi năm, tính phí ngay hôm nay. Gói tự động gia hạn hằng năm cho đến khi bạn hủy. Bạn có thể hủy bất cứ lúc nào trong Google Play &gt; Thanh toán và gói thuê bao.</string>
+    <string name="plus_disclosure_lifetime">Thanh toán một lần %s. Đây không phải gói thuê bao và không bao giờ gia hạn.</string>
+    <string name="plus_restore">Khôi phục giao dịch mua</string>
+    <string name="plus_restore_checking">Đang kiểm tra giao dịch mua trên Google Play…</string>
+    <string name="plus_manage">Quản lý gói thuê bao trong Google Play</string>
+    <string name="plus_privacy_policy">Chính sách quyền riêng tư</string>
+    <string name="plus_owned">Bạn đang có Helix Plus. Cảm ơn bạn đã ủng hộ Helix.</string>
+    <string name="plus_unavailable">Chưa tải được các gói. Hãy kiểm tra kết nối và việc đăng nhập Google Play rồi thử lại.</string>
+    <string name="plus_retry">Thử lại</string>
+    <string name="plus_purchase_done">Helix Plus đã được kích hoạt</string>
+    <string name="plus_purchase_pending">Khoản thanh toán đang chờ xử lý. Helix Plus sẽ mở khóa ngay khi hoàn tất.</string>
+    <string name="plus_purchase_restored">Đã khôi phục giao dịch mua Helix Plus của bạn</string>
+    <string name="plus_purchase_failed">Không thể hoàn tất giao dịch. Bạn chưa bị tính phí.</string>
+
+    <string name="app_lock_title">Khóa ứng dụng</string>
+    <string name="app_lock_summary">Helix Plus · sinh trắc học hoặc khóa màn hình</string>
+    <string name="app_lock_needs_screen_lock">Hãy thiết lập khóa màn hình trong phần cài đặt của thiết bị trước</string>
+    <string name="app_lock_prompt_title">Mở khóa Helix</string>
+    <string name="app_lock_locked_title">Helix đang bị khóa</string>
+    <string name="app_lock_unlock">Mở khóa</string>
+</resources>

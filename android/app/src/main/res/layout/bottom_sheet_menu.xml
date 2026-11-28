@@ -1,12 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout
+<!-- Scrollable: the menu is taller than the sheet on most phones, and
+     without this the last rows (Settings) cannot be reached. -->
+<androidx.core.widget.NestedScrollView
     xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:orientation="vertical"
     android:background="@color/sheet_background"
-    android:paddingBottom="24dp">
+    android:scrollbars="none">
+<LinearLayout
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:paddingBottom="48dp">
 
     <!-- Handle bar -->
     <View
@@ -226,3 +232,4 @@
         <TextView android:text="@string/settings" style="@style/MenuTextStyle" />
     </LinearLayout>
 </LinearLayout>
+</androidx.core.widget.NestedScrollView>

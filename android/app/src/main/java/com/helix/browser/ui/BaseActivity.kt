@@ -52,6 +52,16 @@ open class BaseActivity : AppCompatActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        com.helix.browser.security.AppLock.onActivityStarted(this)
+    }
+
+    override fun onStop() {
+        com.helix.browser.security.AppLock.onActivityStopped()
+        super.onStop()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 

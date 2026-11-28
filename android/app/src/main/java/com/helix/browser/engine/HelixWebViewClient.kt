@@ -11,6 +11,7 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.core.net.toUri
+import com.helix.browser.adblock.AdBlocker
 
 class HelixWebViewClient(
     private val onPageStarted: (url: String, favicon: Bitmap?) -> Unit,
@@ -22,41 +23,65 @@ class HelixWebViewClient(
     private val isHttpsUpgradeEnabled: () -> Boolean = { false },
     private val isHttpsOnlyModeEnabled: () -> Boolean = { false },
     private val getPrivacyScripts: () -> String = { "" },
-    private val onTrackerBlocked: () -> Unit = {}
+    private val onExternalUrl: (url: String, hasGesture: Boolean) -> Unit = { _, _ -> }
 ) : WebViewClient() {
 
-    private companion object { const val TAG = "HelixWebViewClient" }
-
-    private val _trackersBlockedCount = java.util.concurrent.atomic.AtomicInteger(0)
-    val trackersBlockedCount: Int get() = _trackersBlockedCount.get()
-
-    fun resetTrackerCount() {
-        _trackersBlockedCount.set(0)
+    private companion object {
+        const val TAG = "HelixWebViewClient"
+        val EMPTY_BODY = ByteArray(0)
     }
+
+    // Host of the tab's top-level document. Written from the IO thread (main
+    // frame request) and the UI thread (onPageStarted), read from the IO thread.
+    @Volatile private var pageHost: String? = null
+
+    private val blockedOnPage = java.util.concurrent.atomic.AtomicInteger(0)
+
+    /** Ads and trackers blocked since the current page started loading. */
+    val blockedOnPageCount: Int get() = blockedOnPage.get()
 
     override fun shouldInterceptRequest(
         view: WebView,
         request: WebResourceRequest
     ): WebResourceResponse? {
-        val url = request.url.toString()
+        val uri = request.url
+        val scheme = uri.scheme
+        if (scheme != "http" && scheme != "https") return null
+        val host = uri.host?.lowercase() ?: return null
 
-        // Block ads
-        if (isAdBlockEnabled() && AdBlockEngine.isAd(url)) {
-            return WebResourceResponse("text/plain", "UTF-8", null)
+        // Never block the document the user asked for: an empty main-frame
+        // response is a blank page with no explanation.
+        if (request.isForMainFrame) {
+            if (host != pageHost) {
+                pageHost = host
+                blockedOnPage.set(0)
+            }
+            return null
         }
 
-        // Block trackers
-        if (isTrackerBlockEnabled() && PrivacyManager.isTracker(url)) {
-            _trackersBlockedCount.incrementAndGet()
-            onTrackerBlocked()
-            return WebResourceResponse("text/plain", "UTF-8", null)
-        }
-
-        return super.shouldInterceptRequest(view, request)
+        val query = uri.encodedQuery
+        val path = uri.encodedPath.orEmpty()
+        val verdict = AdBlocker.check(
+            host,
+            if (query.isNullOrEmpty()) path else "$path?$query",
+            pageHost,
+            isAdBlockEnabled(),
+            isTrackerBlockEnabled()
+        )
+        if (verdict == AdBlocker.Verdict.ALLOW) return null
+        blockedOnPage.incrementAndGet()
+        AdBlocker.recordBlocked(verdict)
+        return WebResourceResponse("text/plain", "UTF-8", java.io.ByteArrayInputStream(EMPTY_BODY))
     }
 
     override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
         super.onPageStarted(view, url, favicon)
+        url.toUri().host?.lowercase()?.let { host ->
+            if (host != pageHost) {
+                pageHost = host
+                blockedOnPage.set(0)
+            }
+        }
         injectPrivacyScripts(view)
         onPageStarted(url, favicon)
     }
@@ -89,6 +114,16 @@ class HelixWebViewClient(
         error: WebResourceError
     ) {
         if (request.isForMainFrame) {
+            // The site has no working https endpoint: fall back to the http
+            // URL the user originally followed instead of an error page.
+            val failedHost = request.url.host?.lowercase()
+            if (request.url.scheme == "https" && failedHost != null && failedHost == upgradedHost &&
+                !isHttpsOnlyModeEnabled()) {
+                upgradedHost = null
+                httpsFailedHost = failedHost
+                view.loadUrl(request.url.toString().replaceFirst("https://", "http://"))
+                return
+            }
             val errorCode = error.errorCode
             val description = error.description?.toString() ?: "Unknown error"
             onPageError(request.url.toString(), errorCode, description)
@@ -153,49 +188,67 @@ class HelixWebViewClient(
     }
 
     override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-        val url = request.url.toString()
+        val uri = request.url
+        val url = uri.toString()
+        val scheme = uri.scheme?.lowercase()
 
-        // Block ad redirect URLs
-        if (isAdBlockEnabled() && (AdBlockEngine.isAd(url) || AdBlockEngine.isPopupAd(url))) {
-            return true
-        }
-
-        // HTTPS-Only Mode (strict): refuse cleartext entirely; show interstitial.
-        if (isHttpsOnlyModeEnabled() && url.startsWith("http://")) {
-            val upgraded = PrivacyManager.upgradeToHttps(url)
-            if (upgraded != null) {
-                view.loadUrl(upgraded)
-            } else {
-                val html = buildHttpsOnlyInterstitial(view.context, url)
-                view.loadDataWithBaseURL(null, html, "text/html", "UTF-8", null)
+        if (scheme != "http" && scheme != "https") {
+            return when (scheme) {
+                "about", "data", "blob", "javascript" -> false
+                // intent:, market:, tel:, mailto:… belong to other apps. The
+                // host decides (and asks the user) instead of WebView showing
+                // ERR_UNKNOWN_URL_SCHEME or silently doing nothing.
+                else -> {
+                    if (request.isForMainFrame) onExternalUrl(url, request.hasGesture())
+                    true
+                }
             }
+        }
+
+        // Sub-frame navigations are filtered in shouldInterceptRequest; the
+        // rules below would otherwise hijack the top frame on their behalf.
+        if (!request.isForMainFrame) return false
+
+        // Drop cross-site redirects to known pop-up ad networks. Links the
+        // user follows within a site, and listed sites typed in the address
+        // bar, are unaffected.
+        val host = uri.host?.lowercase()
+        if (host != null && isAdBlockEnabled() && AdBlocker.isPopupAd(host, pageHost)) {
             return true
         }
 
-        // HTTPS upgrade (best-effort): attempt https rewrite, fall back to http on failure.
-        if (isHttpsUpgradeEnabled()) {
-            val upgraded = PrivacyManager.upgradeToHttps(url)
-            if (upgraded != null) {
-                view.loadUrl(upgraded)
+        if (scheme == "http") {
+            // HTTPS-Only Mode (strict): refuse cleartext entirely.
+            if (isHttpsOnlyModeEnabled()) {
+                val upgraded = PrivacyManager.upgradeToHttps(url)
+                if (upgraded != null) {
+                    view.loadUrl(upgraded)
+                } else {
+                    val html = buildHttpsOnlyInterstitial(view.context, url)
+                    view.loadDataWithBaseURL(null, html, "text/html", "UTF-8", null)
+                }
                 return true
             }
+            // HTTPS upgrade (best-effort). A host that already failed over
+            // https in this tab is left on http so the user is not stuck.
+            if (isHttpsUpgradeEnabled() && host != null && host != httpsFailedHost) {
+                PrivacyManager.upgradeToHttps(url)?.let { upgraded ->
+                    upgradedHost = host
+                    view.loadUrl(upgraded)
+                    return true
+                }
+            }
         }
 
-        // Handle special schemes
-        return when (url.toUri().scheme) {
-            "http", "https", "about", "data", "blob" -> {
-                shouldOverrideUrl?.invoke(url) ?: false
-            }
-            "intent", "market" -> {
-                // Android intent URLs - handled externally
-                true
-            }
-            else -> {
-                // Tel, mailto, etc.
-                false
-            }
-        }
+        return shouldOverrideUrl?.invoke(url) ?: false
     }
+
+    // Best-effort HTTPS upgrade bookkeeping: the host we last upgraded, and
+    // the host whose upgraded load failed (retried once over plain http).
+    private var upgradedHost: String? = null
+    private var httpsFailedHost: String? = null
+
+    private fun escapeHtml(text: String): String = android.text.TextUtils.htmlEncode(text)
 
     private fun buildErrorPage(context: android.content.Context, url: String, description: String): String {
         return """
@@ -218,8 +271,8 @@ class HelixWebViewClient(
             <body>
                 <div class="icon">⚠️</div>
                 <h1>${context.getString(com.helix.browser.R.string.error_page_title)}</h1>
-                <p>$description</p>
-                <p class="url">$url</p>
+                <p>${escapeHtml(description)}</p>
+                <p class="url">${escapeHtml(url)}</p>
                 <button onclick="history.back()">${context.getString(com.helix.browser.R.string.error_page_go_back)}</button>
             </body>
             </html>
@@ -244,7 +297,7 @@ class HelixWebViewClient(
                 <div class="icon">🔒</div>
                 <h1>${context.getString(com.helix.browser.R.string.https_only_blocked_title)}</h1>
                 <p>${context.getString(com.helix.browser.R.string.https_only_blocked_message)}</p>
-                <p class="url">$url</p>
+                <p class="url">${escapeHtml(url)}</p>
             </body>
             </html>
         """.trimIndent()
@@ -272,7 +325,7 @@ class HelixWebViewClient(
                 <div class="icon">🔒</div>
                 <h1>${context.getString(com.helix.browser.R.string.ssl_error_page_title)}</h1>
                 <p>${context.getString(com.helix.browser.R.string.ssl_error_page_message, errorCode)}</p>
-                <p class="url">$url</p>
+                <p class="url">${escapeHtml(url)}</p>
                 <button onclick="history.back()">${context.getString(com.helix.browser.R.string.ssl_error_page_go_back)}</button>
             </body>
             </html>

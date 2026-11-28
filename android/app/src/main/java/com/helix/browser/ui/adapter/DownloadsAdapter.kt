@@ -11,7 +11,8 @@ import com.helix.browser.databinding.ItemDownloadBinding
 import com.helix.browser.ui.DownloadItem
 
 class DownloadsAdapter(
-    private val onItemClick: (Long) -> Unit
+    private val onItemClick: (Long) -> Unit,
+    private val onItemLongClick: (DownloadItem) -> Unit
 ) : ListAdapter<DownloadItem, DownloadsAdapter.ViewHolder>(DIFF) {
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ViewHolder {
@@ -51,12 +52,14 @@ class DownloadsAdapter(
             }
             binding.status.setTextColor(statusColor)
             binding.status.text = statusText
-            if (item.totalBytes > 0) {
-                binding.size.text = formatSize(item.totalBytes)
-            }
+            // Rows are recycled: always set (or clear) both fields.
+            binding.size.text = if (item.totalBytes > 0) formatSize(item.totalBytes) else ""
             if (item.status == DownloadManager.STATUS_SUCCESSFUL) {
                 binding.root.setOnClickListener { onItemClick(item.id) }
+            } else {
+                binding.root.setOnClickListener(null)
             }
+            binding.root.setOnLongClickListener { onItemLongClick(item); true }
         }
 
         private fun formatSize(bytes: Long): String {

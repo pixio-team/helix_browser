@@ -135,8 +135,6 @@
     <string name="desc_favicon">Favicon</string>
     <string name="desc_delete">Delete</string>
     <string name="tab_count">%d tabs</string>
-    <string name="premium_banner_title">Helix Premium</string>
-    <string name="premium_banner_subtitle">Ad-free browsing + exclusive features</string>
     <string name="close_all">Close All</string>
     <string name="dismiss">Dismiss</string>
     <string name="no_downloads">No downloads yet</string>

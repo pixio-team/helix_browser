@@ -1,0 +1,109 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Ad blocking -->
+    <string name="adblock_site_title">Block ads on this site</string>
+    <string name="adblock_site_off">Off for this site</string>
+    <plurals name="adblock_blocked_on_page">
+        <item quantity="one">%d ad or tracker blocked on this page</item>
+        <item quantity="other">%d ads and trackers blocked on this page</item>
+    </plurals>
+    <string name="adblock_stats_format">%1$d ads and %2$d trackers blocked</string>
+
+    <!-- Filter lists -->
+    <string name="filter_lists_title">Filter lists</string>
+    <string name="filter_lists_summary">%1$d rules · updated %2$s</string>
+    <string name="filter_lists_summary_seed">%1$d built-in rules · full lists not downloaded yet</string>
+    <string name="filter_lists_intro">Helix blocks ads and trackers with community filter lists. They are downloaded from their maintainers and refreshed automatically.</string>
+    <string name="filter_lists_update_now">Update now</string>
+    <string name="filter_lists_updating">Updating filter lists…</string>
+    <string name="filter_lists_update_done">Filter lists are up to date</string>
+    <string name="filter_lists_update_partial">%d list(s) could not be downloaded</string>
+    <string name="filter_lists_update_failed">Could not download filter lists. Check your connection.</string>
+    <string name="filter_list_rules">%d rules in use</string>
+    <string name="filter_list_not_downloaded">Not downloaded yet</string>
+    <string name="filter_lists_custom_header">Your lists</string>
+    <string name="filter_lists_add_custom">Add a filter list</string>
+    <string name="filter_lists_add_custom_plus">Add a filter list · Helix Plus</string>
+    <string name="filter_lists_add_hint">https://example.com/list.txt</string>
+    <string name="filter_lists_add_message">Enter the address of a list in Adblock Plus or hosts format.</string>
+    <string name="filter_lists_add_invalid">Enter an https:// address that is not already in your lists</string>
+    <string name="filter_lists_remove">Remove</string>
+    <string name="filter_lists_remove_message">Remove this filter list?</string>
+    <string name="filter_lists_credits_header">Credits</string>
+    <string name="filter_lists_credits">EasyList and EasyPrivacy © The EasyList authors (easylist.to), GPLv3 / CC BY-SA 3.0. ABPVN © ABPVN contributors (abpvn.com). Peter Lowe’s Ad and tracking server list © Peter Lowe (pgl.yoyo.org). The lists are downloaded unmodified from their maintainers.</string>
+    <string name="filter_lists_allowlist_header">Sites with ad blocking off</string>
+    <string name="filter_lists_allowlist_empty">None. Turn ad blocking off for a site from the lock icon in the address bar.</string>
+    <string name="filter_lists_allowlist_remove">Turn ad blocking back on for %s?</string>
+    <string name="filter_lists_turn_on">Turn on</string>
+
+    <!-- Downloads -->
+    <string name="download_confirm_title">Download file?</string>
+    <string name="download_confirm_message">%1$s\n%2$s · from %3$s</string>
+    <string name="download_action">Download</string>
+    <string name="download_size_unknown">Unknown size</string>
+    <string name="download_source_page">this page</string>
+    <string name="download_unsupported">This file is generated inside the page and can\'t be downloaded yet</string>
+    <string name="download_could_not_start">The download could not be started</string>
+    <string name="download_saved">Saved %s to Downloads</string>
+    <string name="download_file_missing">The file is no longer available</string>
+    <string name="download_no_app">No app can open this file</string>
+    <string name="download_remove">Remove</string>
+    <string name="download_remove_message">Remove this download and delete its file?</string>
+
+    <!-- Opening other apps -->
+    <string name="open_external_title">Open in another app?</string>
+    <string name="open_external_message">This page wants to leave Helix and open another app.</string>
+    <string name="open_external_open">Open</string>
+    <string name="open_external_no_app">No app can open this link</string>
+
+    <!-- Helix Plus -->
+    <string name="plus_title">Helix Plus</string>
+    <string name="plus_banner_subtitle">Your own filter lists and app lock</string>
+    <string name="plus_banner_cta">See plans</string>
+    <string name="plus_status_active">Active. Thank you for supporting Helix.</string>
+    <string name="plus_status_inactive">Your own filter lists and app lock</string>
+    <string name="plus_headline">Get more from Helix</string>
+    <string name="plus_free_note">Ad and tracker blocking is free and stays free, with automatic list updates. Helix Plus adds the extras below and supports development.</string>
+    <string name="plus_feature_lists_title">Your own filter lists</string>
+    <string name="plus_feature_lists_summary">Add any list in Adblock Plus or hosts format by its address.</string>
+    <string name="plus_feature_lock_title">App lock</string>
+    <string name="plus_feature_lock_summary">Open Helix with your fingerprint, face or screen lock.</string>
+    <string name="plus_plan_yearly">Yearly</string>
+    <string name="plus_plan_lifetime">Lifetime</string>
+    <string name="plus_plan_lifetime_note">Pay once, keep it forever</string>
+    <string name="plus_price_per_year">%s / year</string>
+    <plurals name="plus_trial_badge">
+        <item quantity="one">%d day free</item>
+        <item quantity="other">%d days free</item>
+    </plurals>
+    <string name="plus_cta_trial">Start free trial</string>
+    <string name="plus_cta_yearly">Subscribe for %s / year</string>
+    <string name="plus_cta_lifetime">Buy for %s</string>
+    <plurals name="plus_disclosure_trial">
+        <item quantity="one">Free for %1$d day, then %2$s per year. The subscription renews automatically every year until you cancel. Cancel any time in Google Play &gt; Payments and subscriptions; cancel before the trial ends and you won\'t be charged.</item>
+        <item quantity="other">Free for %1$d days, then %2$s per year. The subscription renews automatically every year until you cancel. Cancel any time in Google Play &gt; Payments and subscriptions; cancel before the trial ends and you won\'t be charged.</item>
+    </plurals>
+    <string name="plus_disclosure_yearly">%s per year, charged today. The subscription renews automatically every year until you cancel. Cancel any time in Google Play &gt; Payments and subscriptions.</string>
+    <string name="plus_disclosure_lifetime">One payment of %s. This is not a subscription and never renews.</string>
+    <string name="plus_restore">Restore purchases</string>
+    <string name="plus_restore_checking">Checking your Google Play purchases…</string>
+    <string name="plus_manage">Manage subscription in Google Play</string>
+    <string name="plus_privacy_policy">Privacy policy</string>
+    <string name="plus_owned">You have Helix Plus. Thank you for supporting Helix.</string>
+    <string name="plus_unavailable">Plans can\'t be loaded right now. Check your connection and that you are signed in to Google Play, then try again.</string>
+    <string name="plus_retry">Try again</string>
+    <string name="plus_purchase_done">Helix Plus is now active</string>
+    <string name="plus_purchase_pending">Your payment is pending. Helix Plus unlocks as soon as it completes.</string>
+    <string name="plus_purchase_restored">Your Helix Plus purchase was restored</string>
+    <string name="plus_purchase_failed">The purchase could not be completed. You were not charged.</string>
+    <!-- Address of the published privacy policy. Leave empty to hide the link. -->
+    <string name="privacy_policy_url" translatable="false"></string>
+
+    <!-- App lock -->
+    <string name="app_lock_title">App lock</string>
+    <string name="app_lock_summary">Helix Plus · biometrics or screen lock</string>
+    <string name="app_lock_needs_screen_lock">Set up a screen lock in your device settings first</string>
+    <string name="app_lock_prompt_title">Unlock Helix</string>
+    <string name="app_lock_locked_title">Helix is locked</string>
+    <string name="app_lock_unlock">Unlock</string>
+</resources>

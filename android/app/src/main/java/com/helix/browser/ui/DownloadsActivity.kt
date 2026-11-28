@@ -3,11 +3,17 @@ package com.helix.browser.ui
 import android.app.DownloadManager
 import android.content.Context
 import android.content.Intent
-import android.database.Cursor
+import android.content.ActivityNotFoundException
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
-import androidx.appcompat.app.AppCompatActivity
+import android.widget.Toast
+import androidx.lifecycle.lifecycleScope
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.helix.browser.databinding.ActivityDownloadsBinding
 import com.helix.browser.ui.adapter.DownloadsAdapter
@@ -17,7 +23,7 @@ class DownloadsActivity : BaseActivity() {
 
     private lateinit var binding: ActivityDownloadsBinding
     private lateinit var adapter: DownloadsAdapter
-    private val handler = Handler(Looper.getMainLooper())
+    private var refreshJob: Job? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -27,16 +33,16 @@ class DownloadsActivity : BaseActivity() {
 
         binding.toolbar.setNavigationOnClickListener { finish() }
 
-        adapter = DownloadsAdapter { downloadId ->
-            openDownloadedFile(downloadId)
-        }
+        adapter = DownloadsAdapter(
+            onItemClick = { downloadId -> openDownloadedFile(downloadId) },
+            onItemLongClick = { item -> confirmRemove(item) }
+        )
 
         binding.recyclerView.apply {
             layoutManager = LinearLayoutManager(this@DownloadsActivity)
             adapter = this@DownloadsActivity.adapter
         }
 
-        loadDownloads()
     }
 
     override fun finish() {
@@ -44,38 +50,94 @@ class DownloadsActivity : BaseActivity() {
         overrideCloseTransitionCompat(R.anim.fade_in, R.anim.slide_out_left)
     }
 
-    private fun loadDownloads() {
-        val dm = getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
-        val query = DownloadManager.Query()
-        val items = mutableListOf<DownloadItem>()
-        val cursor: Cursor = dm.query(query)
-        if (cursor.moveToFirst()) {
-            do {
-                val id = cursor.getLong(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_ID))
-                val title = cursor.getString(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_TITLE))
-                val status = cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
-                val uri = cursor.getString(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_LOCAL_URI))
-                val total = cursor.getLong(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES))
-                val downloaded = cursor.getLong(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR))
-                items.add(DownloadItem(id, title ?: getString(R.string.downloads), status, uri, total, downloaded))
-            } while (cursor.moveToNext())
+    override fun onStart() {
+        super.onStart()
+        refreshJob = lifecycleScope.launch {
+            // Poll only while visible; DownloadManager has no change callback
+            // for byte progress.
+            while (isActive) {
+                loadDownloads()
+                delay(REFRESH_MS)
+            }
         }
-        cursor.close()
-        val reversed = items.reversed()
-        adapter.submitList(reversed)
-        binding.emptyView.visibility = if (reversed.isEmpty()) android.view.View.VISIBLE else android.view.View.GONE
+    }
+
+    override fun onStop() {
+        refreshJob?.cancel()
+        refreshJob = null
+        super.onStop()
+    }
+
+    private suspend fun loadDownloads() {
+        val items = withContext(Dispatchers.IO) { queryDownloads() }
+        adapter.submitList(items)
+        binding.emptyView.visibility = if (items.isEmpty()) android.view.View.VISIBLE else android.view.View.GONE
+    }
+
+    private fun queryDownloads(): List<DownloadItem> {
+        val dm = getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+        val items = mutableListOf<DownloadItem>()
+        try {
+            dm.query(DownloadManager.Query())?.use { cursor ->
+                val idCol = cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_ID)
+                val titleCol = cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_TITLE)
+                val statusCol = cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS)
+                val uriCol = cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_LOCAL_URI)
+                val totalCol = cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES)
+                val doneCol = cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR)
+                while (cursor.moveToNext()) {
+                    items.add(
+                        DownloadItem(
+                            cursor.getLong(idCol),
+                            cursor.getString(titleCol) ?: getString(R.string.downloads),
+                            cursor.getInt(statusCol),
+                            cursor.getString(uriCol),
+                            cursor.getLong(totalCol),
+                            cursor.getLong(doneCol)
+                        )
+                    )
+                }
+            }
+        } catch (e: Exception) {
+            android.util.Log.w("DownloadsActivity", "Could not query downloads", e)
+        }
+        return items.sortedByDescending { it.id }
     }
 
     private fun openDownloadedFile(downloadId: Long) {
         val dm = getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
-        val intent = dm.getMimeTypeForDownloadedFile(downloadId)?.let { mime ->
+        try {
             val uri = dm.getUriForDownloadedFile(downloadId)
-            Intent(Intent.ACTION_VIEW).apply {
+            val mime = dm.getMimeTypeForDownloadedFile(downloadId)
+            if (uri == null || mime == null) {
+                Toast.makeText(this, R.string.download_file_missing, Toast.LENGTH_SHORT).show()
+                return
+            }
+            startActivity(Intent(Intent.ACTION_VIEW).apply {
                 setDataAndType(uri, mime)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            }
+            })
+        } catch (e: ActivityNotFoundException) {
+            Toast.makeText(this, R.string.download_no_app, Toast.LENGTH_SHORT).show()
+        } catch (e: Exception) {
+            Toast.makeText(this, R.string.download_file_missing, Toast.LENGTH_SHORT).show()
         }
-        intent?.let { startActivity(it) }
+    }
+
+    private fun confirmRemove(item: DownloadItem) {
+        MaterialAlertDialogBuilder(this)
+            .setTitle(item.title)
+            .setMessage(R.string.download_remove_message)
+            .setPositiveButton(R.string.download_remove) { _, _ ->
+                (getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager).remove(item.id)
+                lifecycleScope.launch { loadDownloads() }
+            }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
+    }
+
+    private companion object {
+        const val REFRESH_MS = 1000L
     }
 }
 

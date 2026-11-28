@@ -127,8 +127,6 @@
     <string name="desc_favicon">Biểu tượng trang web</string>
     <string name="desc_delete">Xoá</string>
     <string name="tab_count">%d tab</string>
-    <string name="premium_banner_title">Helix Premium</string>
-    <string name="premium_banner_subtitle">Duyệt web không quảng cáo + tính năng độc quyền</string>
     <string name="close_all">Đóng tất cả</string>
     <string name="dismiss">Bỏ qua</string>
 </resources>
